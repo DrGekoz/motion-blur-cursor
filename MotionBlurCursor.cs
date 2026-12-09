@@ -1242,6 +1242,8 @@ class Renderer
     const int WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_TOPMOST = 0x8, WS_EX_NOACTIVATE = 0x8000000;
     const uint WS_POPUP = 0x80000000;
     const int ULW_ALPHA = 2;
+    const uint GW_HWNDPREV = 3;
+    const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOACTIVATE = 0x10;
 
     public volatile bool Running = true, Paused = false, ReloadRequested = false;
     readonly string settingsPath;
@@ -1260,6 +1262,12 @@ class Renderer
     // pointer history (time ms, x, y)
     double[] ht = new double[4096], hx = new double[4096], hy = new double[4096];
     int hHead = 0, hCount = 0;
+
+    // Layering (1.4.1). WS_EX_TOPMOST only means "top of the desktop band", and the shell raises its
+    // own surfaces into that same band after we are created, so the copies end up under the taskbar,
+    // the secondary taskbars and overlay docks. KeepOnTop puts them back while the smear is on screen.
+    double lastLayerCheck = -1000;
+    bool trailWasVisible;
 
     public Renderer(string settingsPath) { this.settingsPath = settingsPath; }
 
@@ -1386,8 +1394,22 @@ class Renderer
                 if (wantBlank) SysCursor.Hide();
                 else SysCursor.Restore();
 
+                // The cursor copies only: the window-drag copies below belong to the dragged window's
+                // own z-order and must not be lifted out of it.
+                bool cursorVisible = anyVisible;
+
                 // Idle: nothing drawn and pointer still -> sleep instead of running every frame.
                 if (wt.Update(now, dt, off)) anyVisible = true;
+
+                // 1.4.1: re-check the z-order when the smear appears and then at most every 100 ms -
+                // fast enough for a 34 ms trail, and cheap because KeepOnTop returns early unless
+                // something is actually sitting above us.
+                if (cursorVisible != trailWasVisible || (cursorVisible && now - lastLayerCheck > 100))
+                {
+                    trailWasVisible = cursorVisible;
+                    lastLayerCheck = now;
+                    KeepOnTop();
+                }
 
                 if (!anyVisible && now - lastMove > 100) idle = true;
                 else N.DwmFlush(); // pace to the display refresh rate
@@ -1474,6 +1496,32 @@ class Renderer
     }
 
     void SetContent(Bitmap bmp, byte alpha) { SetContent(bmp, 0, wins.Length, alpha); }
+
+    // Put the copies back at the top of the desktop band, but only when something foreign is above
+    // them: one GetWindow per check instead of 17 SetWindowPos calls every frame, which also stops us
+    // fighting any other app that re-asserts itself. The Start menu and the other immersive bands are
+    // out of reach for a normal app no matter what this does (docs/zorder-audit.md).
+    void KeepOnTop()
+    {
+        if (wins.Length == 0) return;
+        // Walk up the z-order past anything invisible (the shell keeps hidden tooltips and staging
+        // windows above every visible window) and past our own copies: only a VISIBLE foreign window
+        // can actually cover the smear, and re-asserting when there is none would just churn z-order.
+        IntPtr above = N.GetWindow(wins[wins.Length - 1], GW_HWNDPREV);
+        while (above != IntPtr.Zero && (Mine(above) || !N.IsWindowVisible(above)))
+            above = N.GetWindow(above, GW_HWNDPREV);
+        if (above == IntPtr.Zero) return;                  // nothing visible above us: already correct
+        IntPtr topmost = new IntPtr(-1);                   // HWND_TOPMOST
+        // 0..n-1 so the copies keep the stacking they were created with (the last one stays on top).
+        for (int i = 0; i < wins.Length; i++)
+            N.SetWindowPos(wins[i], topmost, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    bool Mine(IntPtr h)
+    {
+        for (int i = 0; i < wins.Length; i++) if (wins[i] == h) return true;
+        return false;
+    }
 
     // Load one bitmap into wins[from..to). Loading only the head copy (sharp) or only the tail
     // (blurred) is what lets copy 0 stay crisp while copies 1..n-1 carry the post-blur.

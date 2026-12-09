@@ -14,6 +14,8 @@ Website: **https://amith-john.github.io/motion-blur-cursor/** · Download: **[Wi
 - **Uses your real cursor**, at the size you've set in Windows (any scheme, shape or size): the smear
   copies are scaled to match the pointer exactly, so a large cursor gets a large smear.
 - **Dragged windows** get the same smear behind them; the window itself stays sharp.
+- **Draws on top of the taskbar** and other always-on-top overlays while the smear is moving, instead of
+  disappearing behind them.
 - **Starts right at the cursor tip**: it predicts a few milliseconds ahead to cancel the display delay overlays normally have.
 - **Light**: ~0.2% CPU when the mouse is still, pauses in fullscreen apps and games.
 - Single small `.exe`, no installer, no admin rights.
@@ -131,7 +133,7 @@ The exe is written to `dist\Blurr.exe`.
 
 ## How it works
 
-- **Cursor:** a ring buffer records the pointer position every display frame. Each frame, copies of the current cursor image are placed along the path from the last `ShutterMs`, each as a tiny click-through layered window with equal low opacity, so they merge into one smear. Opacity adapts to how many copies overlap at the current speed. Windows hands back the unscaled cursor icon, so the copies are resized to the pointer size set in Windows (read from `HKCU\Control Panel\Cursors\CursorBaseSize`, scaled by the monitor's DPI) and the hotspot scales with them.
+- **Cursor:** a ring buffer records the pointer position every display frame. Each frame, copies of the current cursor image are placed along the path from the last `ShutterMs`, each as a tiny click-through layered window with equal low opacity, so they merge into one smear. Opacity adapts to how many copies overlap at the current speed. Windows hands back the unscaled cursor icon, so the copies are resized to the pointer size set in Windows (read from `HKCU\Control Panel\Cursors\CursorBaseSize`, scaled by the monitor's DPI) and the hotspot scales with them. Those copies are `WS_EX_TOPMOST`, but topmost only means "top of the desktop band", and the shell raises its own surfaces into that band too: so while a smear is on screen the copies are put back on top whenever a *visible* window is sitting above them (one cheap z-order read per 100 ms, not a per-frame fight).
 - **Windows:** a WinEvent hook detects window drags (`EVENT_SYSTEM_MOVESIZESTART`). The window is captured once as it looks on screen, and faint click-through copies of that snapshot are placed along its recent path, just below the real window in z-order. Click-through matters: copies the mouse can hit would become drop targets and break drag-and-drop.
 - Frames are paced with `DwmFlush`, so it runs at your display's refresh rate and sleeps when nothing moves.
 
@@ -154,6 +156,12 @@ These are known and on the list. They'll be fixed in a future version:
 - [ ] **macOS: "Edit Settings…" doesn't open anything.** Will be replaced by the settings window above.
 
 Found something else? Open an [issue](../../issues).
+
+**Can't be fixed:** the Start menu, Task View / Alt-Tab, the notification centre, Windows Search and Task
+Manager's *Always on top* live in a higher Windows z-order **band** (`ZBID_IMMERSIVE_*`, `ZBID_SYSTEM_TOOLS`)
+than any normal application can create a window in — Windows rejects the attempt with `ACCESS_DENIED`. The
+taskbar and other always-on-top overlays are reachable and are covered as of 1.4.1; these shell surfaces are
+not, and a portable `.exe` cannot reach them by design. Details and measurements: [docs/zorder-audit.md](docs/zorder-audit.md).
 
 ## License
 

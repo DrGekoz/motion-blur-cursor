@@ -195,7 +195,7 @@ static class App
     public static Renderer R;
     public static NotifyIcon Tray;
     public static event Action Changed;
-    public const string Version = "1.4.0";
+    public const string Version = "1.4.1";
     public const string Repo = "https://github.com/Amith-John/motion-blur-cursor";
 
     static Thread worker;
