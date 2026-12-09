@@ -94,6 +94,19 @@ in the same dump — that is how they stay on top of everything.
 **Consequence:** the Start menu, Task View, Alt-Tab, notification centre, the Search flyout and Task
 Manager's "always on top" are permanently out of reach for a portable Blurr build.
 
+### Post-release confirmation (1.4.1 in daily use)
+- The Windhawk Mac-Island surfaces (`WindhawkMacIslandDockIsland` / `…Glass` / `…Panel`, band 1 topmost)
+  are now covered by the smear in normal use — the fix works there.
+- The surface the Win key opens on this machine is a `Windows.UI.Core.CoreWindow` titled "Search" owned by
+  `SearchHost.exe`, measured at **band 6**, rect 560,282..1360,1032. A band-1 topmost probe placed inside
+  it stays covered (pixel unchanged before/after), while the same probe renders over the taskbar and the
+  desktop. `StartMenuExperienceHost` exposed no visible top-level window at all, before or after the shell
+  surface was opened, so the visible Start/Search UI here is the SearchHost window.
+- The taskbar is only band 1 while Start is closed; with that shell surface open it is no longer present
+  as a band-1 `Shell_TrayWnd` (class lookup returns nothing), which is the same "taskbar joins
+  `ZBID_IMMERSIVE_MOGO` while Start is open" behaviour documented above.
+
+
 The one documented escape hatch: a binary with a `uiAccess="true"` manifest, Authenticode-signed, and
 installed in a secure location (Program Files) is allowed to create a window in `ZBID_UIACCESS`, which
 is the highest band of all — above MOGO, above SYSTEM_TOOLS, above everything but the lock screen.
