@@ -110,9 +110,12 @@ Manager's "always on top" are permanently out of reach for a portable Blurr buil
 The one documented escape hatch: a binary with a `uiAccess="true"` manifest, Authenticode-signed, and
 installed in a secure location (Program Files) is allowed to create a window in `ZBID_UIACCESS`, which
 is the highest band of all — above MOGO, above SYSTEM_TOOLS, above everything but the lock screen.
-That would cover the Start menu too. It is not verified here (it needs a code-signing certificate and
-an installer); it also changes distribution completely: no more portable single exe, and the user has
-to trust a signing certificate. It cannot cover the lock screen, UAC secure desktop, or DRM surfaces.
+**Implemented in 1.5.0** as `build.ps1 -UiAccess`; measured on this machine with a self-signed
+certificate trusted in the local machine root store: process token `uiaccess=1`, all 27 trail windows
+`band=2`, sitting at z-index 0 while the band-6 Start/Search surface was foreground, and confirmed
+visually. The portable build still tries that band, is refused with `ACCESS_DENIED`, and falls back.
+It also changes distribution: no more portable single exe, and every machine that runs it has to trust
+the signing certificate. It cannot cover the lock screen, UAC secure desktop, or DRM surfaces.
 
 ---
 

@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.5.0 — 2026-12-09
+
+### Added
+- **Optional UIAccess build that draws over the Start menu.** The trail copies are created with
+  `CreateWindowInBandEx(ZBID_UIACCESS)` when the process is allowed to; that band sits above the Start
+  menu, Task View, the notification centre and every other shell surface. An ordinary process is refused
+  with `ERROR_ACCESS_DENIED` and silently falls back to the normal topmost window, so the portable build
+  behaves exactly as before.
+- `build.ps1 -UiAccess` builds that variant into `dist\uiaccess\Blurr.exe`. A `uiAccess="true"` manifest
+  makes Windows refuse to start the exe at all unless it is Authenticode-signed and launched from a secure
+  location, so it is a separate target and never the shipped zip.
+- Settings fall back to `%LOCALAPPDATA%\Blurr\settings.ini` when the exe folder is not writable (the
+  Program Files install), copying the shipped `settings.ini` across on first run. The portable build keeps
+  writing beside the exe.
+
+### Verified on the maintainer machine
+- Signed with a self-signed code-signing certificate trusted in the local machine root store, installed to
+  `C:\Program Files\Blurr\`, started from there: process token `uiaccess=1`, all 27 trail windows
+  `band=2`, and with the Start/Search surface open (band 6) the copies sat at z-index 0 — the top of the
+  enumeration — instead of behind it. Confirmed visually with the Start menu open.
+- Portable build on the same machine: token `uiaccess=0`, windows `band=1`, taskbar raise → re-assert
+  behaviour from 1.4.1 unchanged.
+
+### Caveat
+- A self-signed certificate has to be trusted on every machine that runs the UIAccess build; it is not a
+  distribution-friendly artifact and the release still ships the portable exe.
+
 ## 1.4.1 — 2026-12-09
 
 ### Fixed

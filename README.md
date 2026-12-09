@@ -15,7 +15,8 @@ Website: **https://amith-john.github.io/motion-blur-cursor/** · Download: **[Wi
   copies are scaled to match the pointer exactly, so a large cursor gets a large smear.
 - **Dragged windows** get the same smear behind them; the window itself stays sharp.
 - **Draws on top of the taskbar** and other always-on-top overlays while the smear is moving, instead of
-  disappearing behind them.
+  disappearing behind them. (Optional: an [UIAccess build](#going-above-the-start-menu-optional) also draws
+  over the Start menu.)
 - **Starts right at the cursor tip**: it predicts a few milliseconds ahead to cancel the display delay overlays normally have.
 - **Light**: ~0.2% CPU when the mouse is still, pauses in fullscreen apps and games.
 - Single small `.exe`, no installer, no admin rights.
@@ -27,6 +28,24 @@ Website: **https://amith-john.github.io/motion-blur-cursor/** · Download: **[Wi
 3. To start it with Windows, turn on **Launch at startup** in the Settings window (click the tray icon).
 
 Windows SmartScreen may warn because the app isn't code-signed. Choose **More info → Run anyway**, or build it yourself from source (below).
+
+## Going above the Start menu (optional)
+
+Windows puts the Start menu, Task View and the notification centre in a higher z-order band than any
+ordinary window can reach, so the portable build cannot draw over them. A build with a `uiAccess="true"`
+manifest can: it is allowed into `ZBID_UIACCESS`, the one band above the shell. It has to be signed and
+installed in a secure location, so it's an opt-in build rather than the download:
+
+```
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -UiAccess        # -> dist\uiaccess\Blurr.exe
+# sign it with a code-signing certificate that chains to a root your machine trusts, then put it under
+# C:\Program Files\Blurr\ and run it from there. Unsigned or elsewhere, Windows refuses to start it at all.
+```
+
+With a self-signed certificate you must trust the certificate yourself on each machine that runs it. The
+portable build is unaffected: it tries the privileged band, is refused, and carries on as a normal
+topmost window. Settings for the installed build live in `%LOCALAPPDATA%\Blurr` because Program Files is
+not writable.
 
 ## macOS (beta)
 

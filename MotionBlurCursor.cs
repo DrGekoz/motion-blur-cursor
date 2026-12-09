@@ -56,6 +56,9 @@ static class N
     [DllImport("user32")] public static extern bool GetCursorInfo(ref CURSORINFO ci);
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern ushort RegisterClassEx(ref WNDCLASSEX wc);
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr CreateWindowEx(int ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+    // Banded creation (Windows 8+). Only ZBID_DEFAULT/ZBID_DESKTOP work for an ordinary process; ZBID_UIACCESS
+    // needs a UIAccess token, which is why this is attempted and then fallen back from.
+    [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr CreateWindowInBandEx(int ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param, uint band, uint typeFlags);
     [DllImport("user32")] public static extern bool DestroyWindow(IntPtr h);
     [DllImport("user32")] public static extern IntPtr DefWindowProc(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32")] public static extern bool UpdateLayeredWindow(IntPtr h, IntPtr hdcDst, ref POINT ptDst, ref SIZE size, IntPtr hdcSrc, ref POINT ptSrc, int key, ref BLENDFUNCTION bf, int flags);
@@ -1244,6 +1247,7 @@ class Renderer
     const int ULW_ALPHA = 2;
     const uint GW_HWNDPREV = 3;
     const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOACTIVATE = 0x10;
+    const uint ZBID_UIACCESS = 2;   // above every shell band, UIAccess token required
 
     public volatile bool Running = true, Paused = false, ReloadRequested = false;
     readonly string settingsPath;
@@ -1268,6 +1272,9 @@ class Renderer
     // the secondary taskbars and overlay docks. KeepOnTop puts them back while the smear is on screen.
     double lastLayerCheck = -1000;
     bool trailWasVisible;
+    bool uiBand;                       // copies live in ZBID_UIACCESS (signed+installed build only)
+
+    public bool InUiAccessBand { get { return uiBand; } }
 
     public Renderer(string settingsPath) { this.settingsPath = settingsPath; }
 
@@ -1458,8 +1465,7 @@ class Renderer
         N.POINT p; N.GetCursorPos(out p);
         for (int i = 0; i < n; i++)
         {
-            wins[i] = N.CreateWindowEx(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-                "MotionBlurCursorDot", "", WS_POPUP, 0, 0, bmpW, bmpH, IntPtr.Zero, IntPtr.Zero, N.GetModuleHandle(IntPtr.Zero), IntPtr.Zero);
+            wins[i] = CreateTrailWindow(bmpW, bmpH);
             px[i] = p.X; py[i] = p.Y;
         }
         ApplyContent();
@@ -1544,6 +1550,20 @@ class Renderer
         }
         N.SelectObject(mem, old); N.DeleteObject(hb); N.DeleteDC(mem); N.ReleaseDC(IntPtr.Zero, screen);
         bmpW = bmp.Width; bmpH = bmp.Height;
+    }
+
+    // Copies go into ZBID_UIACCESS when this build is allowed to: that band sits above the Start menu,
+    // Task View and every other shell surface, which no ordinary topmost window can reach. Without a
+    // UIAccess token Windows refuses with ERROR_ACCESS_DENIED and the normal topmost window is used.
+    IntPtr CreateTrailWindow(int cw, int ch)
+    {
+        const int EX = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+        IntPtr h = N.CreateWindowInBandEx(EX, "MotionBlurCursorDot", "", WS_POPUP, 0, 0, cw, ch,
+            IntPtr.Zero, IntPtr.Zero, N.GetModuleHandle(IntPtr.Zero), IntPtr.Zero, ZBID_UIACCESS, 0);
+        if (h != IntPtr.Zero) { uiBand = true; return h; }
+        uiBand = false;
+        return N.CreateWindowEx(EX, "MotionBlurCursorDot", "", WS_POPUP, 0, 0, cw, ch,
+            IntPtr.Zero, IntPtr.Zero, N.GetModuleHandle(IntPtr.Zero), IntPtr.Zero);
     }
 
     // At NativeCursorOpacity 100 every copy uses the same (possibly blurred) bitmap - 1.3.0's look.
@@ -1697,7 +1717,7 @@ static class Program
             SysCursor.RepairIfBlank();
 
             string dir = Path.GetDirectoryName(Application.ExecutablePath);
-            string settingsPath = Path.Combine(dir, "settings.ini");
+            string settingsPath = SettingsPathFor(dir);
             var r = new Renderer(settingsPath);
             var t = new Thread(r.Run) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
             t.Start();
@@ -1705,5 +1725,30 @@ static class Program
             Application.EnableVisualStyles();
             App.Run(r, t, settingsPath);
         }
+    }
+
+    // Settings live beside the exe (the portable case). A UIAccess build has to sit under Program Files,
+    // which is not writable, so that install keeps its settings in %LOCALAPPDATA%\Blurr instead of
+    // silently failing every save. The first run copies the shipped settings.ini across.
+    static string SettingsPathFor(string exeDir)
+    {
+        string beside = Path.Combine(exeDir, "settings.ini");
+        try
+        {
+            string probe = Path.Combine(exeDir, ".write-test");
+            using (var fs = new FileStream(probe, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+            return beside;
+        }
+        catch (Exception) { }
+        try
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Blurr");
+            Directory.CreateDirectory(dir);
+            string alt = Path.Combine(dir, "settings.ini");
+            if (!File.Exists(alt) && File.Exists(beside)) { try { File.Copy(beside, alt); } catch (Exception) { } }
+            return alt;
+        }
+        catch (Exception) { }
+        return beside;
     }
 }
